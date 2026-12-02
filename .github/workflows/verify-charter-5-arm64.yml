@@ -1,53 +1,50 @@
-name: Charter ARM64 signed package metadata
+name: Charter ARM64 job image smoke
 on:
   push:
     branches: [verify/charter-5-arm64]
     paths: ['.github/workflows/verify-charter-5-arm64.yml']
 permissions: {}
 jobs:
-  metadata:
+  images:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 6
+    timeout-minutes: 24
     steps:
-      - name: Verify Anyone Noble package metadata on ARM64
-        shell: bash
+      - name: Check runner and build tools
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           . /etc/os-release
           [[ "$ID" == ubuntu && "$VERSION_CODENAME" == noble ]]
           [[ "$(dpkg --print-architecture)" == arm64 ]]
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          cd "$tmp"
-          root=https://deb.en.anyone.tech
-          get() { curl --proto '=https' --tlsv1.2 --fail --silent --show-error --connect-timeout 10 --max-time 45 "$root/$1" -o "$2"; }
-          suite=dists/anon-live-noble
-          get anon.asc key.asc
-          fpr=$(gpg --batch --show-keys --with-colons key.asc | awk -F: '$1=="pub" { first=1; next } $1=="fpr" && first {print $10; first=0}')
-          [[ "$fpr" == DC73B31AA1F797B180A87CBC7571AA42A0CBEFE9 ]]
-          gpg --batch --dearmor --output key.gpg key.asc
-          if get "$suite/InRelease" InRelease; then
-            gpgv --keyring "$tmp/key.gpg" --output Release InRelease
-          else
-            get "$suite/Release" Release
-            get "$suite/Release.gpg" Release.gpg
-            gpgv --keyring "$tmp/key.gpg" Release.gpg Release
-          fi
-          idx=main/binary-arm64/Packages.gz
-          digest=$(awk -v p="$idx" '/^SHA256:$/ { sha=1; next } /^[^[:space:]]/ { sha=0 } sha && $3==p { print $1 }' Release)
-          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-          get "$suite/$idx" Packages.gz
-          printf '%s  Packages.gz\n' "$digest" | sha256sum --check --strict
-          python3 - <<'PY'
-          import gzip, re
-          data = gzip.open("Packages.gz", "rt", encoding="utf-8").read()
-          version = "0.4.10.2-live-1~noble+1"
-          for package in ("anon", "anon-geoipdb"):
-              rows = [dict(line.split(": ", 1) for line in item.splitlines() if ": " in line and not line.startswith(" ")) for item in data.split("\n\n")]
-              matches = [r for r in rows if r.get("Package") == package and r.get("Version") == version]
-              assert len(matches) == 1, (package, version, len(matches))
-              r = matches[0]
-              assert r["Architecture"] in ({"arm64"} if package == "anon" else {"arm64", "all"})
-              assert re.fullmatch("[a-f0-9]{64}", r["SHA256"])
-              print(package, version, r["Architecture"], r["SHA256"], r["Filename"])
-          PY
+          docker version
+          docker buildx version
+      - name: Smoke-test the pinned Caddy image
+        run: |
+          set -euxo pipefail
+          image='caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb'
+          docker pull "$image"
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
+          docker run --rm --network none "$image" caddy version
+      - name: Checkout the public baseline
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/drew-dot-com/charter.git 29cfc43ba0839cdca33c12dfdb406518d4b08670
+          git checkout --detach FETCH_HEAD
+      - name: Build Python, Fetch and Home
+        run: |
+          set -euxo pipefail
+          docker build -t charter-job-python jobs/python
+          docker build -t charter-job-fetch jobs/fetch
+          docker build -t charter-home jobs/home
+      - name: Build Hermes
+        run: |
+          set -euxo pipefail
+          node --version
+          npm ci
+          npm run build
+          docker build -f jobs/hermes/Dockerfile -t charter-hermes .
+      - name: Verify image architectures
+        run: |
+          set -euxo pipefail
+          for image in charter-job-python charter-job-fetch charter-home charter-hermes; do
+            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
+          done
