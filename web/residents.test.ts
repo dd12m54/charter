@@ -43,7 +43,7 @@ test('cutCard keeps 8 services, valid ones only, with names cut to 60', () => {
 });
 
 test('cutCard gives nothing for a non-object, a missing name or services that is not an array', () => {
-  for (const bad of [undefined, null, 'x', 3, [], { services: [] }, { name: '', services: [] }, { name: 5, services: [] }, { name: 'n' }, { name: 'n', services: {} }]) {
+  for (const bad of [undefined, null, 'x', 3, [], { services: [] }, { name: '', services: [] }, { name: '   ', services: [] }, { name: 5, services: [] }, { name: 'n' }, { name: 'n', services: {} }]) {
     assert.equal(cutCard(bad), undefined);
   }
 });

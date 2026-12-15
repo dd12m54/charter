@@ -26,7 +26,7 @@ const MAX_CARD_CHARS = 16_384;
 export function cutCard(raw: unknown): Card | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
-  if (typeof r.name !== 'string' || r.name === '' || !Array.isArray(r.services)) return undefined;
+  if (typeof r.name !== 'string' || r.name.trim() === '' || !Array.isArray(r.services)) return undefined;
   const services: Card['services'] = [];
   for (const s of r.services) {
     if (services.length >= 8) break;

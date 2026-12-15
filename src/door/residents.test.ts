@@ -24,6 +24,7 @@ test('parseCard refuses a name of 41 characters, an about of 281, no services, n
   assert.deepEqual(parseCard(card({ name: 'a'.repeat(40) })), { payTo: PAY.toLowerCase() });
   assert.equal(parseCard(card({ name: 'a'.repeat(41) })), undefined);
   assert.equal(parseCard(card({ name: '' })), undefined);
+  assert.equal(parseCard(card({ name: '   ' })), undefined);
   assert.deepEqual(parseCard(card({ about: 'a'.repeat(280) })), { payTo: PAY.toLowerCase() });
   assert.equal(parseCard(card({ about: 'a'.repeat(281) })), undefined);
   assert.equal(parseCard(card({ services: [] })), undefined);

@@ -138,7 +138,7 @@ export function parseCard(raw: string): { payTo: string } | undefined {
   }
   if (typeof c !== 'object' || c === null || Array.isArray(c)) return undefined;
   const card = c as Record<string, unknown>;
-  if (!text(card.name, 40, 1) || !text(card.about, 280)) return undefined;
+  if (!text(card.name, 40, 1) || card.name.trim().length < 1 || !text(card.about, 280)) return undefined;
   if (typeof card.payTo !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(card.payTo)) return undefined;
   const services = card.services;
   if (!Array.isArray(services) || services.length < 1 || services.length > 8) return undefined;
