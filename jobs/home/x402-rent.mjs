@@ -193,7 +193,7 @@ const paidThroughOf = (v) => (typeof v === 'number' && Number.isFinite(v) && v >
 /**
  * Pays a lease's ticks as they come due until the lease is over or `maxIntervals` are paid. A tick is due
  * half an interval before the paid time ends, as the door's docs ask. Returns why it stopped:
- * `max` | `once` | `over` (the lease closed or finished) | `unknown` (not a door lease) | `blocked` |
+ * `max` | `once` | `over` (the lease closed or finished) | `unknown` (not a door lease) | `blocked` | `bad_status` (a paidIntervals that is not a whole count) |
  * `no_paid_through` (a paid tick whose answer named no paid time: pay no further tick).
  *
  * deps: `get(path)` and `pay(path, json)` answer `{ status, body }`; `now()` is epoch ms; `sleep(ms)`;
@@ -230,6 +230,10 @@ export async function renewLoop({ leaseId, maxIntervals = 720, once = false }, d
     if (lease.state === 'closed' || lease.state === 'done' || st.body.stopped) {
       log(`renew: the lease is over (${lease.closedReason ?? lease.state}${st.body.stopped ? ', stopped by the door' : ''}). Open again with the same keys to get the same disk back.`);
       return 'over';
+    }
+    if (typeof lease.paidIntervals !== 'number' || !Number.isSafeInteger(lease.paidIntervals) || lease.paidIntervals < 0) {
+      log(`renew: the lease read names a paidIntervals that is not a whole count (${String(lease.paidIntervals)}); no tick is paid. The host's status answer is malformed.`);
+      return 'bad_status';
     }
     const interval = (st.body.offer?.intervalSeconds ?? 3600) * 1000;
     // The box's own file is rewritten by the host on every tick, so it is never behind the door's cached read.
@@ -527,7 +531,7 @@ export async function main(argv, env) {
       },
     },
   );
-  return why === 'blocked' || why === 'unknown' ? 1 : 0;
+  return why === 'blocked' || why === 'unknown' || why === 'bad_status' ? 1 : 0;
 }
 
 // Only when run, not when a test imports it. realpath: in the image the command is a symlink to this file.

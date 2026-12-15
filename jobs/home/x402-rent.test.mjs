@@ -422,3 +422,12 @@ test('main unlist: a refusal prints it and exits 1', async () => {
   assert.equal(r.code, 1);
   assert.deepEqual(r.err, ['unlist refused 404: not_listed']);
 });
+
+test('renew pays no tick when the lease read names a paidIntervals that is not a whole count', async () => {
+  for (const paidIntervals of [1.5, -1, '2', null, Number.NaN]) {
+    const w = world({ paidIntervals, minutesLeft: 5 });
+    assert.equal(await renewLoop({ leaseId: LEASE }, w.deps), 'bad_status', String(paidIntervals));
+    assert.deepEqual(w.ticks, [], String(paidIntervals));
+    assert.match(w.logs.join('\n'), /paidIntervals.*not a whole count/);
+  }
+});

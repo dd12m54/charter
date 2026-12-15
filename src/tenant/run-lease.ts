@@ -56,6 +56,14 @@ export async function runLease(api: HostApi, o: LeaseOffer, job: JobSpec, opts: 
   return { ...r, spent: api.spent() - spent0 };
 }
 
+/** A host's paidIntervals, when it is a whole count: the next tick index is built from it, so anything else stops the loop before another tick is signed. */
+function wholePaidIntervals(v: unknown, what: string): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) {
+    throw new Error(`the host's ${what} names a paidIntervals that is not a whole count (${String(v)}); no further tick is paid`);
+  }
+  return v;
+}
+
 function checkMaxIntervals(n: number): void {
   if (!Number.isSafeInteger(n) || n < 1) throw new Error('maxIntervals must be a positive integer');
 }
@@ -100,6 +108,7 @@ async function payLease(api: HostApi, o: LeaseOffer, leaseId: string, opts: RunL
   /** The lease as the host reports it, with the output fetched when it is done. */
   const settle = async (): Promise<{ lease: Lease; output?: Buffer; finished: boolean }> => {
     const lease = await api.status(leaseId);
+    wholePaidIntervals(lease.paidIntervals, 'status read');
     emit({ kind: 'status', state: lease.state, paidIntervals: lease.paidIntervals, ...(lease.access !== undefined ? { access: lease.access } : {}) });
     if (lease.state === 'done') {
       const output = lease.outputParts ? await api.output(leaseId) : Buffer.alloc(0);
@@ -140,6 +149,7 @@ async function payLease(api: HostApi, o: LeaseOffer, leaseId: string, opts: RunL
     const paidBefore = api.spent();
     try {
       const t = await api.tick(leaseId, index);
+      wholePaidIntervals(t.paidIntervals, 'tick answer');
       // After maxIntervals unpaid races, count further unpaid duplicates as paid so a broken host cannot loop.
       if (!t.duplicate || api.spent() > paidBefore || races >= opts.maxIntervals) ticksPaid++;
       else races++;

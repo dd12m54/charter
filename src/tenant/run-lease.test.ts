@@ -603,3 +603,41 @@ test('a mid-run duplicate: true tick response resyncs ticksSent and paidUntil, a
     h.close();
   }
 });
+
+test('continueLease pays no tick when the status read names a paidIntervals that is not a whole count', async () => {
+  const t0 = 1_000_000;
+  let t = t0;
+  let ticks = 0;
+  const api: HostApi = {
+    open: async () => { throw new Error('no open'); },
+    tick: async () => { ticks++; return { paidIntervals: 2.5, paidThrough: t0 + 30_000, duplicate: false }; },
+    status: async (id) => ({ id, offerId: OFFER.id, job: JOB, state: 'running', createdAt: t0, paidIntervals: 1.5, paidThrough: t0 }),
+    output: async () => Buffer.alloc(0),
+    outputPart: async () => { throw new Error('no output'); },
+    spent: () => 0n,
+  };
+  await assert.rejects(
+    continueLease(api, OFFER, 'a'.repeat(32), { maxIntervals: 1, now: () => t, sleep: async (ms) => void (t += ms) }),
+    /paidIntervals.*not a whole count/,
+  );
+  assert.equal(ticks, 0);
+});
+
+test('runLease pays no further tick when a tick answer names a paidIntervals that is not a whole count', async () => {
+  const t0 = 1_000_000;
+  let t = t0;
+  let ticks = 0;
+  const api: HostApi = {
+    open: async () => ({ leaseId: 'a'.repeat(32), state: 'awaiting_first_tick' }),
+    tick: async () => { ticks++; return { paidIntervals: 1.5, paidThrough: t0 + 30_000, duplicate: false }; },
+    status: async (id) => ({ id, offerId: OFFER.id, job: JOB, state: 'running', createdAt: t0, paidIntervals: 1, paidThrough: t0 + 30_000 }),
+    output: async () => Buffer.alloc(0),
+    outputPart: async () => { throw new Error('no output'); },
+    spent: () => BigInt(ticks) * 5000n,
+  };
+  await assert.rejects(
+    runLease(api, OFFER, JOB, { maxIntervals: 2, now: () => t, sleep: async (ms) => void (t += ms) }),
+    /paidIntervals.*not a whole count/,
+  );
+  assert.equal(ticks, 1);
+});
