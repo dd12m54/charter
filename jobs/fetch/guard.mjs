@@ -91,7 +91,17 @@ function cleanHost(h) {
 
 export function isBlockedHostname(host) {
   const h = cleanHost(host);
-  return BLOCKED_HOSTS.has(h) || h.endsWith('.localhost');
+  // Names for a private network, refused by name: with a proxy the proxy resolves names itself and a
+  // local lookup failure is allowed through, so the address check never sees where these point. The
+  // same suffixes the ssh host checks refuse (src/fit/run.ts).
+  return (
+    BLOCKED_HOSTS.has(h) ||
+    h === 'home.arpa' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h.endsWith('.home.arpa')
+  );
 }
 
 /**

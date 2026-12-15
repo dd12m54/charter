@@ -94,3 +94,17 @@ test('checkUrl refuses other schemes but lets data and about through', async () 
   assert.equal((await checkUrl('data:text/plain,hi', { lookup })).ok, true);
   assert.equal((await checkUrl('about:blank', { lookup })).ok, true);
 });
+
+test('blocks private-network names, so a proxy resolving names itself is never asked for one', async () => {
+  for (const h of ['router.local', 'ROUTER.LOCAL.', 'box.internal', 'home.arpa', 'box.home.arpa']) {
+    assert.equal(isBlockedHostname(h), true, h);
+  }
+  for (const h of ['local.example.com', 'internal.example.com', 'example.com']) {
+    assert.equal(isBlockedHostname(h), false, h);
+  }
+  const boom = async () => assert.fail('lookup must not run');
+  for (const u of ['http://router.local/', 'http://box.internal:8080/', 'https://box.home.arpa/']) {
+    const r = await checkUrl(u, { lookup: boom, lookupFailure: 'allow' });
+    assert.equal(r.ok, false, u);
+  }
+});
