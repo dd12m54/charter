@@ -258,6 +258,8 @@ export interface RunOptions {
   pollIntervalSeconds?: number;
   pollTimeoutSeconds?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Monotonic clock in milliseconds; injectable for tests. */
+  now?: () => number;
 }
 
 /**
@@ -272,6 +274,7 @@ export async function runExample(
   const pollIntervalSeconds = options.pollIntervalSeconds ?? 60;
   const pollTimeoutSeconds = options.pollTimeoutSeconds ?? 600;
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const now = options.now ?? (() => performance.now());
 
   const offers = await call(tools, "charter_offers", {});
   const rented = await call(tools, "charter_rent_home", { sshKeys: [publicKey] });
@@ -280,7 +283,10 @@ export async function runExample(
     throw new ToolRefusal("charter_rent_home returned no leaseId");
   }
 
-  let waited = 0;
+  // The limit covers the lease reads themselves, not only the sleeps
+  // between them: a slow read that returns ready past the deadline must
+  // not trigger the paid extension.
+  const deadline = now() + pollTimeoutSeconds * 1000;
   for (;;) {
     const answer = await call(tools, "charter_lease", { leaseId });
     const lease = answer.lease;
@@ -300,6 +306,11 @@ export async function runExample(
       );
     }
     if (ssh !== null) {
+      if (now() >= deadline) {
+        throw new ToolRefusal(
+          `the lease did not publish a usable SSH address before the polling limit; no extension was paid (lease ${leaseId})`,
+        );
+      }
       const extension = await call(tools, "charter_extend", { leaseId, hours: 1 });
       if (extension.leaseId !== leaseId || extension.hoursPaid !== 1) {
         throw new ToolRefusal(`charter_extend did not confirm one paid hour (lease ${leaseId})`);
@@ -313,14 +324,13 @@ export async function runExample(
         extension,
       };
     }
-    if (waited >= pollTimeoutSeconds) {
+    const remaining = deadline - now();
+    if (remaining <= 0) {
       throw new ToolRefusal(
         `the lease did not publish a usable SSH address before the polling limit; no extension was paid (lease ${leaseId})`,
       );
     }
-    const nap = Math.min(pollIntervalSeconds, pollTimeoutSeconds - waited);
-    waited += nap;
-    await sleep(nap * 1000);
+    await sleep(Math.min(pollIntervalSeconds * 1000, remaining));
   }
 }
 

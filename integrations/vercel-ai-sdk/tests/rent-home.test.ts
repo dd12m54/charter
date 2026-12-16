@@ -124,15 +124,83 @@ test("no SSH address before the limit pays no extension", async () => {
   const { tools, calls } = fakeTools({
     charter_lease: { lease: { state: "running", ssh: null } },
   });
+  let clock = 0;
   await assert.rejects(
     runExample(tools, PUBLIC_KEY, {
       pollIntervalSeconds: 5,
       pollTimeoutSeconds: 10,
-      sleep: noSleep,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
     }),
     /no extension was paid/,
   );
   assert.ok(!calls.includes("charter_extend"));
+});
+
+test("a slow lease read past the limit pays no extension", async () => {
+  const { tools, calls } = fakeTools();
+  let clock = 0;
+  let polls = 0;
+  tools.charter_lease = {
+    async execute() {
+      calls.push("charter_lease");
+      polls++;
+      clock += 650;
+      const lease =
+        polls < 2
+          ? { state: "running", ssh: null }
+          : {
+              state: "running",
+              ssh: { how: "Plain SSH: ssh -p 2222 tenant@host.example" },
+            };
+      return { content: [{ type: "text", text: JSON.stringify({ lease }) }] };
+    },
+  };
+  await assert.rejects(
+    runExample(tools, PUBLIC_KEY, {
+      pollIntervalSeconds: 0.25,
+      pollTimeoutSeconds: 1,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
+    }),
+    /no extension was paid/,
+  );
+  assert.ok(!calls.includes("charter_extend"));
+});
+
+test("fast lease reads inside the limit still extend once", async () => {
+  const { tools, calls } = fakeTools();
+  let clock = 0;
+  let polls = 0;
+  tools.charter_lease = {
+    async execute() {
+      calls.push("charter_lease");
+      polls++;
+      clock += 100;
+      const lease =
+        polls < 2
+          ? { state: "running", ssh: null }
+          : {
+              state: "running",
+              ssh: { how: "Plain SSH: ssh -p 2222 tenant@host.example" },
+            };
+      return { content: [{ type: "text", text: JSON.stringify({ lease }) }] };
+    },
+  };
+  const payload = await runExample(tools, PUBLIC_KEY, {
+    pollIntervalSeconds: 0.25,
+    pollTimeoutSeconds: 1,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+  });
+  assert.equal(payload.leaseId, LEASE_ID);
+  assert.equal(calls.filter((c) => c === "charter_extend").length, 1);
 });
 
 test("usage errors are refused before any tool exists", () => {
