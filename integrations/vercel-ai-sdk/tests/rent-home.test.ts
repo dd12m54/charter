@@ -172,6 +172,26 @@ test("a slow lease read past the limit pays no extension", async () => {
   assert.ok(!calls.includes("charter_extend"));
 });
 
+test("no new lease read starts at the polling deadline", async () => {
+  const { tools, calls } = fakeTools({
+    charter_lease: { lease: { state: "running", ssh: null } },
+  });
+  let clock = 0;
+  await assert.rejects(
+    runExample(tools, PUBLIC_KEY, {
+      pollIntervalSeconds: 2,
+      pollTimeoutSeconds: 1,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
+    }),
+    /no extension was paid/,
+  );
+  assert.equal(calls.filter((call) => call === "charter_lease").length, 1);
+  assert.ok(!calls.includes("charter_extend"));
+});
+
 test("fast lease reads inside the limit still extend once", async () => {
   const { tools, calls } = fakeTools();
   let clock = 0;

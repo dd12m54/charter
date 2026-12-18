@@ -18,7 +18,7 @@
   "private": true,
   "scripts": {
     "start": "tsx src/rent-home.ts",
-    "test": "node --test --import tsx 'tests/*.test.ts'",
+    "test": "node --test --import tsx tests/rent-home.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",

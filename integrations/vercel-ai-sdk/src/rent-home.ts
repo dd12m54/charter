@@ -287,7 +287,12 @@ export async function runExample(
   // between them: a slow read that returns ready past the deadline must
   // not trigger the paid extension.
   const deadline = now() + pollTimeoutSeconds * 1000;
+  const timeout = () =>
+    new ToolRefusal(
+      `the lease did not publish a usable SSH address before the polling limit; no extension was paid (lease ${leaseId})`,
+    );
   for (;;) {
+    if (now() >= deadline) throw timeout();
     const answer = await call(tools, "charter_lease", { leaseId });
     const lease = answer.lease;
     if (typeof lease !== "object" || lease === null) {
@@ -306,11 +311,7 @@ export async function runExample(
       );
     }
     if (ssh !== null) {
-      if (now() >= deadline) {
-        throw new ToolRefusal(
-          `the lease did not publish a usable SSH address before the polling limit; no extension was paid (lease ${leaseId})`,
-        );
-      }
+      if (now() >= deadline) throw timeout();
       const extension = await call(tools, "charter_extend", { leaseId, hours: 1 });
       if (extension.leaseId !== leaseId || extension.hoursPaid !== 1) {
         throw new ToolRefusal(`charter_extend did not confirm one paid hour (lease ${leaseId})`);
@@ -325,11 +326,7 @@ export async function runExample(
       };
     }
     const remaining = deadline - now();
-    if (remaining <= 0) {
-      throw new ToolRefusal(
-        `the lease did not publish a usable SSH address before the polling limit; no extension was paid (lease ${leaseId})`,
-      );
-    }
+    if (remaining <= 0) throw timeout();
     await sleep(Math.min(pollIntervalSeconds * 1000, remaining));
   }
 }
